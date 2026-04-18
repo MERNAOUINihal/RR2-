@@ -1,0 +1,811 @@
+---
+title: "RR2_Arabbarometer"
+format:
+  html:
+    self_contained: true 
+    toc: true 
+    embed-resources: true
+execute:
+  echo: true
+  warning: false
+  message: false
+  error: false
+editor: visual
+---
+
+```{r}
+#Downloading the needed libraries
+library(readr)
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+library(knitr)
+library(kableExtra)
+library(viridis)
+library(sjPlot)
+library(modelsummary)
+library(performance)
+library(sandwich)
+library(boot)
+library(glmnet)
+library(mice)
+library(caret)
+
+#Downloading the dataset
+d <- read_csv("~/Desktop/S2/Expe Psych/Research-report-1/ArabBarometer_WaveVIII_English_v3.csv")
+```
+
+# Introduction:
+
+Economic hardship remains a central concern in many countries, shaping not only individual well-being but also broader political attitudes. In contexts where citizens struggle to meet basic needs, such as access to food, these experiences may influence how they evaluate the performance and legitimacy of public institutions. Trust in government, in particular, is a key component of political stability, as it reflects the extent to which citizens perceive institutions as capable, responsive, and accountable. More broadly, cross-national evidence shows that higher levels of inequality are associated with lower trust in public institutions, highlighting the political consequences of adverse economic conditions (Palmisano & Sacchi, 2024).
+
+This paper examines whether material deprivation, measured through food insecurity, is associated with lower levels of trust in government. Specifically, it asks: does experiencing food insecurity reduce individuals’ trust in public institutions? Using data from the Arab Barometer Wave VIII survey, the analysis focuses on how lived economic hardship relates to perceptions of institutional credibility.
+
+The relationship between material deprivation and institutional trust is not purely mechanical. Experiencing hardship does not automatically reduce trust; rather, its political implications depend on how individuals interpret its causes. When individuals attribute their economic difficulties to government mismanagement, corruption, or failure to ensure basic welfare, these experiences may translate into lower levels of trust. Food insecurity thus operates not only as an indicator of economic vulnerability, but as a politically meaningful experience that can shape evaluations of state performance. Based on this mechanism, the paper tests the following hypothesis: individuals experiencing higher levels of food insecurity will report lower levels of trust in government.
+
+# Research question and hypotheses:
+
+## Research question:
+
+This paper examines the relationship between economic hardship and political trust. Specifically, it asks:
+
+"To what extent does food insecurity affect trust in government?"
+
+## Hypothesis
+
+### H1: Economic hardship and trust
+
+"Higher levels of food insecurity are associated with lower levels of trust in government."
+
+This hypothesis follows from the expectation that individuals experiencing material deprivation are more likely to attribute responsibility for their situation to public institutions, leading to lower levels of institutional trust.
+
+# Data and variables:
+
+## Data:
+
+### The dependent variable:
+
+The dependent variable is trust in government, measured through respondents’ reported level of trust in national institutions. This variable is selected because it directly captures institutional legitimacy, which is the main outcome of interest in this study. Unlike generalized interpersonal trust, trust in government reflects how individuals evaluate political authorities specifically, making it more appropriate for analyzing the political consequences of economic hardship. It is treated as an ordinal scale, where higher values indicate greater trust. Responses are recorded on a four-point scale ranging from 1 (“a great deal of trust”) to 4 (“no trust at all”), and are recoded so that higher values indicate higher levels of trust.
+
+*This variable is derived from the following survey item: “How much trust do you have in the government (Council of Ministers)?”*
+
+### The independent variable - Food insecurity
+
+The independent variable is food insecurity, measured by whether respondents report that their household’s food did not last and that they lacked the financial means to obtain more. It captures a direct and lived form of economic hardship, rather than a general perception of the economy. While variables such as national economic evaluations reflect subjective opinions, food insecurity reflects concrete constraints on basic needs. As such, it provides a more immediate and behaviorally relevant indicator of deprivation, making it theoretically more likely to influence political attitudes such as trust. Responses are measured on a three-point scale ranging from 1 (“often true”) to 3 (“never true”), and are recoded so that higher values reflect higher levels of food insecurity.
+
+*This variable is derived from the following survey item: “The food that we bought did not last and we did not have money to get more.”, from the question Q112 "Please indicate whether the following statement was often, sometimes, or never true for you or your household over the past 30 days:”.*
+
+### Control variables (covariates):
+
+The models include a set of demographic covariates: age, gender, household size, and urban/rural residence. These variables are not of primary theoretical interest but are included to reduce confounding, ensuring that the estimated relationship between economic hardship and trust is not driven by structural differences across individuals.
+
+-   **Age:** it is included because both economic vulnerability and political attitudes vary systematically over the life cycle. Older individuals may have more stable resources or different expectations of government, which could independently affect trust.
+
+    *This control variable is derived from questionnaire item Q1001: “How old are you?”*
+
+-   **Gender:** it is included as a covariate because men and women may experience economic hardship differently, particularly in household resource allocation and labor market participation. Gender may therefore influence both exposure to hardship and levels of political trust.
+
+    *This control variable is derived from questionnaire item Q1002: “Gender \[INTERVIEWER: DO NOT ASK, RECORD\].” , and the responses categories are Male/Female.*
+
+-   **Household size:** it is included because it directly affects resource pressure within the household. Larger households may be more exposed to food insecurity, independently of broader economic conditions, making it necessary to control for this factor.
+
+    *This control variable is derived from questionnaire item Q1014C: “Including yourself, what is the total number of family members who live in this household on a permanent basis?”*
+
+-   **Urban/rural residence:** it is included to account for structural differences in access to markets, public services, and economic opportunities. These differences can influence both the likelihood of experiencing hardship and attitudes toward government performance.
+
+    *This control variable is derived from questionnaire item Q13: “Urban/Rural.” Response categories are urban and rural, with camp included in some country contexts.*
+
+***N.B:** All variables are coded such that higher values consistently reflect higher levels of the underlying construct, facilitating interpretation.*
+
+# Descriptive statistics:
+
+```{r}
+#Making a Morocco only dataset
+#In this dataset, COUNTRY == 13 is Morocco.
+
+morocco <- d %>%
+  filter(COUNTRY == 13)
+
+#Making a dataframe with the variables of interest only
+df <- morocco %>%
+  select(
+    trust_gov   = Q201A_1,
+    food_insec  = Q112_2,
+    age         = Q1001,
+    gender      = Q1002,
+    hh_size     = Q1014C,
+    urban       = Q13
+  )
+
+#For MICE (for later, in sensitivity analysis)
+#mice_out <- mice(df_clean, m = 5, method = "pmm", seed = 123)
+
+# Extract one completed dataset
+#data_mice <- complete(mice_out, 1)
+
+#For outliers check, also in the sensitivity analysis
+#data_no_outliers <- df_clean %>%
+ # dplyr::filter(
+  #  trust_gov >= quantile(trust_gov, 0.05, na.rm = TRUE) &
+  #  trust_gov <= quantile(trust_gov, 0.95, na.rm = TRUE)
+ # )
+```
+
+## Missing values:
+
+```{r}
+
+missing_table <- df %>%
+  summarise(across(
+    everything(),
+    ~ sum(. %in% c(98, 99), na.rm = TRUE) + sum(is.na(.))
+  )) %>%
+  tidyr::pivot_longer(
+    cols = everything(),
+    names_to = "Variable",
+    values_to = "Missing_n"
+  )
+
+#Table: 
+kable(
+  missing_table,
+  caption = "Table 1. Missing values, including 'Don't know' (98), 'Refused' (99), and NA"
+) %>%
+  kable_styling(full_width = FALSE)
+```
+
+The number of missing observations is relatively low across all key variables. The dependent variable, trust in government, has 11 missing values, while the independent variable, food insecurity, has only 5. Age has the highest number of missing values (31), although this remains small relative to the overall sample size. No missing data is observed for gender, household size, or urban residence. Missingness appears minimal and unlikely to bias the analysis substantially. The decision to exclude these observations is therefore unlikely to affect the robustness of the results.
+
+```{r}
+#Cleaning the missing values
+df_clean <- df %>%
+  mutate(across(everything(), ~ na_if(., 98))) %>%
+  mutate(across(everything(), ~ na_if(., 99)))
+```
+
+```{r}
+
+#Recoding variables before starting our analysis
+df_clean <- df_clean %>%
+  mutate(
+    # Convert survey-coded variables to numeric
+    trust_gov    = as.numeric(trust_gov),
+    food_insec   = as.numeric(food_insec),
+    age          = as.numeric(age),
+    hh_size      = as.numeric(hh_size),
+
+    # Reverse scales so higher values always mean "more" of the concept
+    # trust_gov: higher = more trust
+    trust_gov    = 5 - trust_gov,
+
+    # hardship variables: higher = more hardship / more severe coping
+    food_insec   = 4 - food_insec,     # original scale 1-3
+
+    # Recode categorical controls as labeled factors
+    gender = factor(gender,
+                    levels = c(1, 2),
+                    labels = c("Male", "Female")),
+
+    urban = factor(urban,
+                   levels = c(1, 2),
+                   labels = c("Urban", "Rural"))
+  ) %>%
+  drop_na()
+
+df_clean <- df_clean %>%
+  mutate(
+    # Clean implausible age values that were not captured by 98/99 missing codes
+    age = ifelse(age < 18 | age > 120, NA, age)
+  ) %>%
+  drop_na()
+```
+
+## Overall descriptive statistics:
+
+```{r}
+desc_table <- df_clean %>%
+  summarise(
+    Mean_Trust = mean(trust_gov),
+    SD_Trust = sd(trust_gov),
+    Mean_Food = mean(food_insec),
+    SD_Food = sd(food_insec),
+    Mean_Age = mean(age),
+    SD_Age = sd(age),
+    Mean_HH = mean(hh_size),
+    SD_HH = sd(hh_size)
+  )
+
+#Table
+kable(desc_table, caption = "Table 2. Descriptive statistics of main variables") %>%
+  kable_styling(full_width = FALSE)
+```
+
+Table 2 presents descriptive statistics for the main variables. Trust in government has a mean of 2.08 (SD = 0.98), indicating moderate levels of trust with substantial variation across respondents. This dispersion suggests that the dependent variable provides sufficient variability for meaningful analysis.
+
+Food insecurity has a mean of 1.77 (SD = 0.72), indicating that a non-negligible share of respondents experience some degree of economic hardship. While the average level is not extreme, the observed variation confirms that exposure to hardship differs across individuals.
+
+The average age is 37.3 years (SD = 14.0), reflecting a relatively young but diverse sample in terms of life stages. Household size averages 5.35 members (SD = 1.99), suggesting relatively large households with moderate variation, which may contribute to differences in resource pressure and vulnerability.
+
+The descriptive statistics confirm that both the dependent and independent variables exhibit sufficient variation, and that economic hardship is present to a meaningful extent within the sample. This provides an appropriate basis for examining the relationship between hardship and trust in subsequent analyses.
+
+## Distribution of the dependent variable (trust):
+
+```{r}
+trust_dist <- prop.table(table(df_clean$trust_gov)) %>%
+  as.data.frame()
+
+kable(trust_dist, caption = "Table 3. Distribution of trust in government") %>%
+  kable_styling(full_width = FALSE)
+
+#Visualization of trust's distribution in a bar plot
+ggplot(df_clean, aes(x = factor(trust_gov))) +
+  geom_bar() +
+  labs(title = "Distribution of Trust in Government",
+       x = "Trust level",
+       y = "Number of respondents")
+```
+
+Table 3 shows the distribution of trust in government. Trust is skewed toward the higher categories, with approximately 34.5% of respondents reporting the highest level of trust and 33.0% reporting the second-highest level. In contrast, lower levels of trust are less common, with 22.7% reporting low trust and only 9.8% reporting the lowest level.
+
+This pattern is clearly reflected in bar plot, where the first two categories dominate the distribution, while the lowest trust category is comparatively rare. This indicates that trust in government is relatively high in the sample, though a non-negligible minority expresses low levels of trust. The presence of respondents across all categories suggests sufficient variation in the dependent variable, which is necessary for identifying meaningful relationships with economic hardship.
+
+## Distribution of the independent variable (food insecurity):
+
+```{r}
+#Checking the distribution of food insecurity
+food_dist <- prop.table(table(df_clean$food_insec)) %>%
+  as.data.frame()
+
+#Table
+kable(food_dist, caption = "Table 4. Distribution of food insecurity") %>%
+  kable_styling(full_width = FALSE)
+
+#Distribution of food insecurity vizualized by a barplot
+ggplot(df_clean, aes(x = factor(food_insec))) +
+  geom_bar() +
+  labs(title = "Distribution of Food Insecurity",
+       x = "Food insecurity level",
+       y = "Number of respondents")
+```
+
+Table 4 presents the distribution of food insecurity. A majority of respondents report some level of food-related constraint, with approximately 39.6% in the lowest category and 43.5% in the intermediate category, while only 17.0% report no food insecurity.
+
+This distribution is also visible in the bar plot, where the middle category is the most frequent, and the absence of food insecurity remains relatively uncommon. This indicates that economic hardship is relatively widespread in the sample, rather than confined to a small subgroup. At the same time, the presence of respondents across all categories suggests meaningful variation in the intensity of hardship, which is essential for assessing whether differences in economic conditions are associated with variations in political trust.
+
+## Control variables:
+
+```{r}
+#Showing the distribution of the control variables (gender and rural/urban)
+controls_table <- df_clean %>%
+  summarise(
+    Female_pct = mean(gender == "Female") * 100,
+    Rural_pct = mean(urban == "Rural") * 100
+  )
+
+#Table
+kable(controls_table, caption = "Table 5. Distribution of key control variables (%)") %>%
+  kable_styling(full_width = FALSE)
+```
+
+Table 5 presents the distribution of key control variables. The sample is relatively balanced in terms of gender, with approximately 48.3% female respondents. Around 34.7% of respondents reside in rural areas, indicating that the sample includes both urban and rural populations.
+
+This composition ensures sufficient demographic variation to account for structural differences in exposure to economic hardship and political attitudes. Including these variables as controls is therefore important to isolate the relationship between hardship and trust from underlying demographic factors.
+
+## Bivariate relationship:
+
+```{r}
+#Showing the relationship between trust in gov and levels of food insecurity
+bivariate_table <- df_clean %>%
+  group_by(food_insec) %>%
+  summarise(
+    mean_trust = mean(trust_gov),
+    n = n()
+  )
+
+#Clean kabletable
+kable(
+  bivariate_table,
+  caption = "Table 6. Mean trust in government by level of food insecurity"
+) %>%
+  kable_styling(full_width = FALSE)
+
+ggplot(df_clean, aes(x = factor(food_insec), y = trust_gov)) +
+  stat_summary(fun = mean, geom = "bar", fill = "#0072B2") +
+  labs(
+    title = "Figure: Mean trust in government by level of food insecurity",
+    x = "Food insecurity level (higher = more hardship)",
+    y = "Mean trust in government (higher = more trust)"
+  ) +
+  theme_minimal()
+```
+
+Table 6 and Figure 1 show a clear negative relationship between food insecurity and trust in government. As the level of food insecurity increases, average trust declines from 2.34 among those experiencing the lowest level of hardship to 1.77 among those facing the highest level.
+
+This pattern indicates that individuals exposed to greater economic hardship tend to report lower levels of institutional trust. Importantly, the decline in trust is progressive across categories rather than occurring only between extremes, suggesting a graded relationship in which increasing levels of deprivation are associated with systematically lower trust.
+
+These descriptive results are consistent with the main hypothesis that economic hardship reduces trust in government. However, because they do not account for other factors that may influence both variables, they provide only preliminary evidence and motivate a more rigorous inferential analysis.
+
+# Inferential statistics:
+
+The analysis relies on linear regression models in which trust in government is the dependent variable. Although the variables are ordinal, they are treated as continuous to preserve variation and allow for straightforward interpretation of coefficients. This approach enables the assessment of whether the relationship between economic hardship and trust follows a graded pattern rather than a simple binary distinction.
+
+The models are estimated sequentially. The first model examines the baseline relationship between food insecurity and trust. The second model introduces demographic controls to account for potential confounding factors. The third model incorporates additional indicators of hardship intensity to assess whether more severe forms of deprivation further affect trust.
+
+## Model 1: The baseline
+
+```{r}
+model1 <- lm(trust_gov ~ food_insec, data = df_clean)
+summary(model1)
+```
+
+Model 1 estimates the baseline relationship between food insecurity and trust in government. The results show a negative and statistically significant association between the two variables (β = -0.30, p \< 0.001). A one-unit increase in food insecurity is associated with a decrease of approximately 0.30 points in trust in government.
+
+Given the 1-4 scale of the dependent variable, this effect is substantively meaningful. Moving from low to high levels of food insecurity corresponds to a noticeable decline in institutional trust. This finding is consistent with the descriptive results and provides initial support for Hypothesis 1.
+
+However, the model explains a limited share of the variation in trust (R² = 0.049), indicating that while economic hardship is an important predictor, most variation in trust is driven by other factors. This motivates the inclusion of additional controls.
+
+## Model 2: demographic controls
+
+```{r}
+model2 <- lm(trust_gov ~ food_insec + age + gender + hh_size + urban,
+             data = df_clean)
+summary(model2)
+```
+
+Model 2 introduces demographic controls to assess whether the relationship between food insecurity and trust in government is robust to observable individual characteristics. The coefficient for food insecurity remains negative and statistically significant (β = -0.34, p \< 0.001), and increases slightly in magnitude compared to Model 1.
+
+This suggests that the negative association between economic hardship and trust is not explained by demographic differences such as age, gender, household size, or place of residence. If anything, controlling for these factors strengthens the estimated relationship, indicating that the baseline model may have slightly underestimated the effect.
+
+Among the control variables, age has a small positive effect (β = 0.0036, p \< 0.05), indicating that older individuals report slightly higher levels of trust. Women also report higher trust than men (β = 0.11, p \< 0.01). Household size is positively associated with trust (β = 0.075, p \< 0.001), while the urban–rural difference is not statistically significant.
+
+The explanatory power of the model increases compared to Model 1 (R² = 0.078 vs. 0.049), showing that demographic factors contribute to explaining variation in trust, although a large share remains unexplained.
+
+## Regression table:
+
+```{r}
+
+modelsummary(
+  list(
+    "Model 1: Baseline" = model1,
+    "Model 2: + Controls" = model2
+  ),
+  coef_map = c(
+    "(Intercept)" = "Constant",
+    "food_insec" = "Food insecurity",
+    "age" = "Age",
+    "genderFemale" = "Female (vs Male)",
+    "hh_size" = "Household size",
+    "urbanRural" = "Rural (vs Urban)"
+  ),
+  estimate = "{estimate}{stars}",
+  statistic = "({std.error})",
+  gof_map = data.frame(
+    raw = c("nobs", "r.squared", "adj.r.squared"),
+    clean = c("N", "R²", "Adjusted R²"),
+    fmt = c(0, 3, 3)
+  ),
+  stars = c('*' = .05, '**' = .01, '***' = .001),
+  output = "tinytable"
+)
+```
+
+In the baseline model, food insecurity is strongly and negatively associated with trust in government (β = -0.303, p \< 0.001). This indicates that individuals experiencing higher levels of food insecurity tend to report lower trust in government. The effect is both statistically significant and substantively meaningful, suggesting a clear bivariate relationship between material hardship and political trust. The constant (2.621) reflects the predicted level of trust when food insecurity is at zero.
+
+When control variables are introduced in Model 2, the negative association between food insecurity and trust in government not only remains highly significant but becomes slightly stronger (β = -0.339, p \< 0.001). This suggests that the relationship is not explained away by basic demographic or household characteristics, and may even have been slightly suppressed in the baseline model. In other words, food insecurity appears to have an independent and robust association with lower trust in government.
+
+Among the control variables, age has a small positive effect (β = 0.003, p \< 0.05), indicating that older individuals tend to report slightly higher levels of trust. Women also report higher trust than men (β = 0.118, p \< 0.01), suggesting a gender difference in political attitudes. Household size is positively and significantly associated with trust (β = 0.077, p \< 0.001), which may reflect differences in social or economic structures across households. Finally, living in a rural area is associated with slightly higher trust (β = 0.074), but this effect is not statistically significant, meaning there is no strong evidence of a systematic urban–rural difference in trust once other factors are taken into account.
+
+So the results support the hypothesis that food insecurity is associated with lower trust in government, and this relationship remains stable even after accounting for key control variables.
+
+## Assumptions check:
+
+### Model 1:
+
+```{r}
+# Model 1 diagnostics
+check_model(model1)
+```
+
+Model 1 provides a useful first approximation of the relationship between food insecurity and trust in government, but the diagnostic plots show that the lm specification does not fit the data perfectly. The predicted distribution only partially matches the observed one, which is expected because the dependent variable is ordinal and takes only a small number of discrete values, while linear regression assumes a continuous outcome. The residual diagnostics also indicate some departures from the standard lm assumptions. In particular, the linearity and homoscedasticity plots are not flat, suggesting that the relationship is not perfectly linear and that the variance of the residuals is not fully constant across fitted values. The normality plot likewise shows visible deviation from a normal residual distribution, again consistent with the limited ordinal structure of the dependent variable rather than a purely continuous one.
+
+At the same time, these issues do not make the model unusable. The diagnostics do not suggest that the model is completely misspecified or that a small number of observations is overwhelmingly driving the results. Rather, they indicate that the linear model should be understood as a simplified descriptive approximation of the association between hardship and trust, not as a perfectly well-behaved statistical specification. For the purposes of this report, Model 1 can therefore still be retained because it captures the broad pattern of interest clearly and remains easy to interpret. However, the diagnostics do suggest caution when relying on conventional lm inference alone. This makes it appropriate to supplement the analysis with robust standard errors in order to ensure that the substantive conclusions do not depend on strict homoscedasticity assumptions.
+
+### Model 2:
+
+```{r}
+# Model 2 diagnostics
+check_model(model2)
+```
+
+Model 2 looks stronger than Model 1. Once the demographic controls are added, the residual patterns become flatter and more stable, which suggests that part of the earlier misspecification was due to omitted background differences across respondents. The influential-observation and collinearity checks are also reassuring, as there is no sign of serious leverage problems or problematic overlap among predictors.
+
+That said, the model still does not fully satisfy ideal lm assumptions. The predicted distribution remains smoother than the observed one, and the residual normality plot still reflects the ordinal nature of the dependent variable. So model 2 appears methodologically more credible than Model 1, but it still benefits from robust standard errors.
+
+## Sensitivity analysis:
+
+### Robustness check:
+
+Because the diagnostic checks showed that the linear regression models' assumptions are only imperfectly met, especially regarding residual variance, I re-estimate the models using heteroskedasticity-robust standard errors. This does not change the model specification itself, but it makes the statistical inference more reliable by reducing the risk that significance levels are overstated when the assumption of constant error variance is violated. I choose this as a robustness check because it directly addresses the main issue identified in the diagnostics while keeping the original models and their interpretation intact.
+
+```{r}
+
+modelsummary(
+  list(
+    "Model 1: Baseline" = model1,
+    "Model 2: + Controls" = model2
+  ),
+  vcov = "HC3",
+  coef_map = c(
+    "(Intercept)" = "Constant",
+    "food_insec" = "Food insecurity",
+    "age" = "Age",
+    "genderFemale" = "Female (vs Male)",
+    "hh_size" = "Household size",
+    "urbanRural" = "Rural (vs Urban)"
+  ),
+  estimate = "{estimate}{stars}",
+  statistic = "({std.error})",
+  gof_map = data.frame(
+    raw = c("nobs", "r.squared", "adj.r.squared"),
+    clean = c("N", "R²", "Adjusted R²"),
+    fmt = c(0, 3, 3)
+  ),
+  stars = c('*' = .05, '**' = .01, '***' = .001),
+  output = "tinytable"
+)
+```
+
+In the baseline model, food insecurity is negatively and highly significantly associated with trust in government (β = -0.303, p \< 0.001). This indicates that individuals experiencing greater food insecurity report systematically lower levels of trust. The magnitude of the coefficient suggests a substantively meaningful relationship even before accounting for other factors. The constant (2.621) represents the predicted level of trust when food insecurity is zero.
+
+When control variables are introduced, the negative association between food insecurity and trust in government remains highly significant and becomes slightly stronger (β = -0.339, p \< 0.001). This reinforces the interpretation that the relationship is not driven by basic demographic or household characteristics. If anything, the increase in magnitude suggests that some of these controls were masking part of the relationship in the baseline model. As such, this provides strong support for H1 and indicates that food insecurity has an independent and robust association with lower political trust.
+
+Regarding the control variables, age has a small but statistically significant positive effect (β = 0.003, p \< 0.05), meaning that older individuals tend to report slightly higher trust in government. Women also report higher trust than men (β = 0.118, p \< 0.01), indicating a gender difference in political attitudes. Household size is positively and strongly associated with trust (β = 0.077, p \< 0.001), suggesting that individuals in larger households tend to express higher levels of trust, possibly reflecting differences in social or economic contexts. In contrast, living in a rural area is associated with a positive but non-significant coefficient (β = 0.074), meaning there is no strong evidence of a systematic difference in trust between rural and urban respondents once other variables are taken into account.
+
+Finally, the R² increases from 0.049 to 0.081 when controls are added, indicating that the model explains a greater share of the variation in trust in government. However, the overall explanatory power remains modest, suggesting that while food insecurity is an important predictor, other unobserved factors also contribute to shaping political trust.
+
+### MICE check:
+
+To assess whether the results are sensitive to the treatment of missing values, the model is re-estimated using a dataset where missing values are imputed using Multiple Imputation by Chained Equations (MICE).
+
+```{r}
+
+mice_out <- mice(df_clean, m = 5, method = "pmm", seed = 123)
+
+data_mice <- complete(mice_out, 1)
+
+# Model with imputed data
+model_mice <- lm(trust_gov ~ food_insec + age + gender + hh_size + urban,
+                 data = data_mice)
+
+modelsummary(
+  list(
+    "Original data" = model2,
+    "MICE data" = model_mice
+  ),
+  output = "tinytable"
+)
+```
+
+The results are identical to those obtained with the original dataset. The coefficient for food insecurity remains unchanged in both magnitude and statistical significance (β = −0.339, p \< 0.001), and all control variables retain the same estimated effects. Model fit indicators, including R² (0.081) and RMSE (0.94), are also unchanged.
+
+This complete stability indicates that the findings are not affected by the handling of missing data. In this case, missingness does not appear to bias the estimation, and the relationship between food insecurity and trust in government can be considered highly robust.
+
+### Outliers check:
+
+To assess whether the results are driven by extreme observations, the model is re-estimated after removing outliers based on the distribution of the dependent variable.
+
+```{r}
+
+data_no_outliers <- df_clean %>%
+  dplyr::filter(
+    trust_gov >= quantile(trust_gov, 0.05, na.rm = TRUE) &
+    trust_gov <= quantile(trust_gov, 0.95, na.rm = TRUE)
+  )
+
+# Removing the extreme values
+
+model_no_outliers <- lm(trust_gov ~ food_insec + age + gender + hh_size + urban,
+                        data = data_no_outliers)
+
+modelsummary(
+  list(
+    "Full sample" = model2,
+    "Without outliers" = model_no_outliers
+  ),
+  output = "tinytable"
+)
+```
+
+The results are identical to those obtained using the full sample. The coefficient for food insecurity remains unchanged in both magnitude and statistical significance (β = -0.339, p \< 0.001), and all control variables exhibit the same estimated effects. Model fit indicators, including R² (0.081) and RMSE (0.94), also remain unchanged.
+
+This stability showcases that the observed relationship between food insecurity and trust in government is not driven by extreme values. The findings are therefore robust to the exclusion of outliers.
+
+# Predictive modeling:
+
+## Train–test split and out-of-sample prediction:
+
+At this stage, we move away from explanation only and start evaluating prediction. The goal is to test whether the main model, estimated on one part of the data, can predict trust in government for observations it has not seen before. This is important because a model may fit the original sample reasonably well but still perform poorly on new data. To assess this, we divide the dataset into a training set and a test set. The model is estimated on the training set, then used to generate predictions on the test set. We can then compare predicted and observed values to evaluate out-of-sample performance.
+
+```{r}
+# Setting a seed so that the train-test split can be reproduced exactly
+set.seed(123)
+
+# Getting the total number of observations in the cleaned dataset
+n <- nrow(df_clean)
+
+# Randomly selectingg 70% of the observations to go into the training set
+train_index <- sample(1:n, size = 0.7 * n)
+
+# Creating the training set using the selected row indices
+train_data <- df_clean[train_index, ]
+
+# Creating the test set using the remaining observations
+test_data <- df_clean[-train_index, ]
+
+# Estimating the main model using only the training data
+model_train <- lm(trust_gov ~ food_insec + age + gender + hh_size + urban,
+                  data = train_data)
+# Using the trained model to generate predictions for the test data
+test_predictions <- predict(model_train, newdata = test_data)
+
+# RMSE (penalizes large errors)
+rmse_test <- sqrt(mean((test_data$trust_gov - test_predictions)^2))
+
+# MAE (average absolute error — more interpretable)
+mae_test <- mean(abs(test_data$trust_gov - test_predictions))
+
+# total variation in the test outcome
+ss_total <- sum((test_data$trust_gov - mean(test_data$trust_gov))^2)
+
+# unexplained variation (prediction errors)
+ss_res <- sum((test_data$trust_gov - test_predictions)^2)
+
+# out-of-sample R-squared
+r2_test <- 1 - (ss_res / ss_total)
+
+# Table
+performance_table <- data.frame(
+  RMSE = rmse_test,
+  MAE = mae_test,
+  R_squared = r2_test
+)
+
+kable(
+  performance_table,
+  caption = "Predictive performance on the test set"
+) %>%
+  kable_styling(full_width = FALSE)
+```
+
+The model achieves an RMSE of 0.94 and a mean absolute error (MAE) of 0.76. The MAE indicates that, on average, the model’s predictions differ from the observed values of trust in government by approximately 0.76 points on the 1-4 scale. Given the limited range of the dependent variable, this represents a relatively large prediction error in substantive terms.
+
+The RMSE is slightly higher, reflecting the fact that larger prediction errors are present and are given more weight by this metric. This suggests that while many predictions are moderately accurate, some observations are predicted with more substantial deviations.
+
+The model explains approximately 9% of the variation in trust in government in the test set (R² = 0.09). This indicates that, although the model captures a systematic relationship between food insecurity, demographic characteristics, and trust, its overall predictive power remains limited.
+
+As such, he model improves upon a naive prediction based on the mean, but a large share of individual-level variation in trust remains unexplained, suggesting that additional factors not captured in the model play an important role.
+
+## Cross-validation of the main model
+
+The train–test split gives one estimate of predictive performance, but it depends on a single random split of the data. This can make the results unstable. To obtain a more reliable estimate, we use cross-validation, which repeatedly splits the data into training and validation subsets.
+
+Here, we use 10-fold cross-validation, a standard and well balanced approach. The data is divided into 10 folds. The model is trained on 9 folds and tested on the remaining one. This process is repeated 10 times so that each observation is used once for validation. The performance metrics are then averaged across all folds.
+
+*N.B: Since the dependent variable is continuous, we can use mean squared error (MSE) and then take its square root to get RMSE, which is easier to interpret.*
+
+```{r}
+
+
+# Estimate the main model as a glm with Gaussian family
+# This is equivalent to linear regression for a continuous outcome
+main_glm <- glm(
+  trust_gov ~ food_insec + age + gender + hh_size + urban,
+  data = df_clean,
+  family = gaussian()
+)
+
+# Defining the cost function correctly:
+# r = observed values
+# pi = predicted values
+mse_function <- function(r, pi = 0) {
+  mean((r - pi)^2)
+}
+
+# 10-fold cross-validation
+cv_results <- cv.glm(
+  data = df_clean,
+  glmfit = main_glm,
+  cost = mse_function,
+  K = 10
+)
+
+# cross-validated MSE
+cv_mse <- cv_results$delta[1]
+
+# Converting MSE into RMSE
+cv_rmse <- sqrt(cv_mse)
+
+
+cv_table <- data.frame(
+  CV_RMSE = cv_rmse
+)
+
+
+kable(
+  cv_table,
+  caption = "Cross-validated predictive performance (10-fold CV)"
+) %>%
+  kable_styling(full_width = FALSE)
+```
+
+The model achieves a cross-validated RMSE of 0.94, which is almost identical to the RMSE obtained using the train–test split (0.94). This indicates that the model’s predictive performance is stable across different data partitions and is not driven by a particular random split of the data.
+
+The similarity between the test RMSE and the cross-validated RMSE suggests that the model is not overfitting. In other words, its performance on unseen observations is consistent with its performance across multiple training–validation splits.
+
+At the same time, the magnitude of the RMSE remains relatively large given the 1–4 scale of the dependent variable. This confirms that, although the model captures a systematic relationship between food insecurity and trust in government, its overall predictive accuracy remains limited.
+
+So together, the train–test and cross-validation results consistently show that, while the model has some predictive value, a substantial share of variation in trust in government remains unexplained.
+
+## Lasso regression and data-driven model selection
+
+To complement the theory-driven regression models, I also estimate a lasso regression as a more data-driven approach to prediction. Lasso becomes most informative when it is given a broader set of plausible predictors and allowed to determine which of them contribute most to predicting the outcome. I therefore construct an expanded dataset that includes the main variables from the previous models together with additional socio-economic and attitudinal predictors available in the survey. Variables that are conceptually too close to the dependent variable are excluded in order to avoid mechanically inflating predictive performance.
+
+```{r}
+# Expanded dataset for lasso
+df_lasso <- morocco %>%
+  select(
+    trust_gov    = Q201A_1,
+    food_insec   = Q112_2,
+    age          = Q1001,
+    gender       = Q1002,
+    hh_size      = Q1014C,
+    urban        = Q13,
+    education    = Q1003,
+    income       = Q1015,
+    econ_eval    = Q1012,
+    employment   = Q1006,
+    pol_interest = Q404,
+    religiosity  = Q609,
+    internet_use = Q605
+  ) %>%
+  mutate(across(everything(), ~ na_if(., 98))) %>%
+  mutate(across(everything(), ~ na_if(., 99))) %>%
+  mutate(
+    trust_gov    = 5 - as.numeric(trust_gov),
+    food_insec   = 4 - as.numeric(food_insec),
+    age          = as.numeric(age),
+    hh_size      = as.numeric(hh_size),
+    education    = as.numeric(education),
+    income       = as.numeric(income),
+    econ_eval    = as.numeric(econ_eval),
+    employment   = as.numeric(employment),
+    pol_interest = as.numeric(pol_interest),
+    religiosity  = as.numeric(religiosity),
+    internet_use = as.numeric(internet_use),
+    gender       = factor(gender, levels = c(1, 2), labels = c("Male", "Female")),
+    urban        = factor(urban, levels = c(1, 2), labels = c("Urban", "Rural"))
+  ) %>%
+  drop_na()
+
+```
+
+This step ensures that all predictors are coded consistently and that the lasso model is estimated on complete cases only. Restricting the analysis to complete observations makes the comparison across predictive models cleaner and avoids the additional complexity of missing-data imputation at this stage.
+
+And unlike standard linear regression, lasso does not use the usual formula interface in the same way. Instead, predictors must be supplied as a numeric matrix. Categorical variables are therefore converted into dummy variables automatically using model.matrix(). I then divide the data into training and test sets so that predictive performance can be evaluated on observations not used to estimate the model.
+
+```{r}
+# Predictor matrix and outcome vector
+X <- model.matrix(trust_gov ~ ., data = df_lasso)[, -1]
+y <- df_lasso$trust_gov
+
+# Train-test split
+set.seed(123)
+train_index <- createDataPartition(y, p = 0.8, list = FALSE)
+
+X_train <- X[train_index, ]
+X_test  <- X[-train_index, ]
+y_train <- y[train_index]
+y_test  <- y[-train_index]
+```
+
+Using model.matrix() has an important advantage here. It allows all predictors included in the dataset to be passed into the lasso model in one step, while correctly expanding categorical variables into dummy indicators. The train–test split also preserves the logic used earlier in the predictive modelling section, making the lasso results directly comparable to the previous models.
+
+The key tuning parameter in lasso is the penalty term, lambda, which determines how strongly coefficients are shrunk toward zero. Rather than choosing this value arbitrarily, I use 10-fold cross-validation on the training data to identify the penalty that yields the best predictive performance. This follows the logic of out-of-sample evaluation and ensures that the retained lasso model is selected in a principled way.
+
+```{r}
+# Cross-validated lasso
+set.seed(123)
+cv_lasso <- cv.glmnet(
+  x = X_train,
+  y = y_train,
+  alpha = 1,
+  nfolds = 10,
+  standardize = TRUE
+)
+
+lambda_table <- data.frame(
+  Lambda_min = cv_lasso$lambda.min,
+  Lambda_1se = cv_lasso$lambda.1se
+)
+
+kable(
+  lambda_table,
+  caption = "Optimal lambda values from cross-validated lasso"
+) %>%
+  kable_styling(full_width = FALSE)
+```
+
+The cross-validation procedure yields two candidate values for the penalty parameter. The first, λmin​=0.0024, corresponds to the level of regularization that minimizes prediction error across the validation folds. The second λ1se​=0.0895, applies a substantially stronger penalty while remaining within one standard error of the minimum error.
+
+The large gap between these two values indicates that the most predictive specification relies on only limited shrinkage, retaining a relatively rich set of predictors rather than aggressively eliminating them. In other words, predictive accuracy appears to benefit from keeping more information in the model rather than imposing strong regularization.
+
+Because the objective of this section is to maximize out-of-sample predictive performance rather than prioritize parsimony, I retain λminλmin​ for the remainder of the analysis.
+
+And now that the optimal penalty is selected, I inspect the retained coefficients to identify which predictors remain useful after regularization is applied. In lasso regression, coefficients that are shrunk exactly to zero are effectively excluded from the model. The remaining non-zero coefficients therefore indicate which variables continue to contribute to the prediction of trust in government when all candidate predictors are considered jointly.
+
+```{r}
+
+#REtained coefficients:
+lasso_coef_df <- coef(cv_lasso, s = "lambda.min") %>%
+  as.matrix() %>%
+  as.data.frame() %>%
+  tibble::rownames_to_column("Variable") %>%
+  rename(Coefficient = 1) %>%
+  filter(Coefficient != 0)
+
+kable(
+  lasso_coef_df,
+  digits = 3,
+  caption = "Non-zero coefficients from the lasso model"
+) %>%
+  kable_styling(full_width = FALSE)
+
+lasso_pred <- predict(cv_lasso, newx = X_test, s = "lambda.min")
+
+
+```
+
+The lasso results identify a subset of predictors that remain relevant for the prediction of trust in government once regularization is applied. Several variables are effectively eliminated, with coefficients shrunk to zero, notably age, income, and economic evaluation, indicating that they do not provide additional predictive value once other covariates are considered jointly.
+
+Among the retained predictors, food insecurity emerges as the most influential variable, with a coefficient of -0.275. This is the largest coefficient in absolute value, suggesting that increases in material deprivation are associated with a substantial decrease in predicted trust in government. Political interest (−0.211) and religiosity (−0.177) also show relatively large negative coefficients, indicating that these factors contribute meaningfully to lowering predicted trust in the penalized model.
+
+By contrast, the remaining predictors have considerably smaller coefficients. Urban residence (0.123) is the largest positive contributor, followed by household size (0.071) and gender (female = 0.068), while internet use (0.040), employment (0.023), and education (0.015) have more limited effects. The coefficient for age is effectively zero despite not being excluded, confirming that its contribution to prediction is negligible after regularization.
+
+These results should not be interpreted causally. Rather, the relative magnitudes of the coefficients indicate which variables the lasso model prioritizes for prediction when all candidate predictors are considered simultaneously. In this case, indicators of material conditions and political orientation, particularly food insecurity and political interest, play a more prominent role than standard socio-demographic characteristics.
+
+I next inspect the predictors retained by the lasso model at λmin.
+
+```{r}
+
+#Retained predictors:
+lasso_rmse <- sqrt(mean((y_test - lasso_pred)^2))
+lasso_mae  <- mean(abs(y_test - lasso_pred))
+lasso_r2   <- cor(y_test, lasso_pred)^2
+
+lasso_perf <- data.frame(
+  Metric = c("RMSE", "MAE", "R-squared"),
+  Value  = c(lasso_rmse, lasso_mae, lasso_r2)
+)
+
+kable(
+  lasso_perf,
+  caption = "Predictive performance of the lasso model (test set)"
+) %>%
+  kable_styling(full_width = FALSE)
+```
+
+The predictive performance of the lasso model on the held-out test set indicates a moderate level of accuracy. The root mean squared error (RMSE) is approximately 0.96, while the mean absolute error (MAE) is around 0.81. Given that the dependent variable is measured on a 1–4 scale, the MAE can be interpreted directly. As such, on average, the model’s predictions deviate from observed values of trust in government by roughly 0.8 points. This suggests that, while the model captures some meaningful variation, prediction errors remain substantively non-negligible.
+
+The R\^2 value of 0.15 indicates that the model explains about 15% of the variance in trust in government in the test data. This relatively low value suggests that a large share of individual-level variation remains unexplained by the included predictors. These results indicate that, although the lasso model identifies a subset of relevant predictors and improves prediction relative to a naïve baseline, its overall predictive power remains limited.
+
+Importantly, RMSE is higher than MAE, reflecting the fact that larger prediction errors are present and receive greater weight in the RMSE calculation. This gap suggests that the model occasionally makes relatively large prediction mistakes, even if average errors remain closer to one point on the scale.
+
+# Conclusion:
+
+This paper examined whether material deprivation, measured through food insecurity, is associated with lower levels of trust in government. Across all specifications, the results consistently support the main hypothesis. Individuals experiencing higher levels of food insecurity report significantly lower trust in government, and this relationship remains robust after controlling for key demographic characteristics and across multiple sensitivity checks.
+
+The inferential analysis shows that the effect of food insecurity is not only statistically significant but also substantively meaningful. The magnitude of the coefficient suggests that increases in economic hardship correspond to noticeable declines in institutional trust on a 1–4 scale. Moreover, the stability of the results across alternative specifications, including robust standard errors, imputed data, and the exclusion of outlier, indicates that this relationship is not driven by specific modelling choices or data limitations.
+
+At the same time, the predictive analysis highlights the limits of this relationship. While food insecurity and a small set of additional predictors contribute to explaining variation in trust, the overall explanatory and predictive power of the models remains modest. Both the linear models and the lasso regression explain only a limited share of the variance in trust in government, and prediction errors remain relatively large in substantive terms. This suggests that, although material hardship plays an important role, trust in government is shaped by a broader set of factors not fully captured in the survey data.
+
+All in all, the findings support the idea that economic hardship can become politically meaningful when individuals interpret their situation as reflecting government performance. Food insecurity is not simply an economic condition but a lived experience that can influence how institutions are evaluated. However, the limited predictive performance of the models also indicates that this mechanism operates alongside other determinants of trust, including attitudes, perceptions, and contextual factors that remain outside the scope of this analysis.
